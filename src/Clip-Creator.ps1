@@ -20,7 +20,7 @@
 #>
 
 $AppName    = 'Clip Creator'
-$AppVersion = '1.03'
+$AppVersion = '1.04'
 $Copyright  = 'Copyright (c) 2026 Jason Rhodes'
 $RepoUrl    = 'https://github.com/jason4bury/Clip-Creator'
 $AppId      = 'jason4bury.Clip-Creator'   # taskbar ID, the same as the shortcut's
@@ -166,6 +166,559 @@ public static class ClipCreatorFolderPicker {
 } catch { Write-Verbose "Modern folder picker unavailable: $($_.Exception.Message)" }
 
 [System.Windows.Forms.Application]::EnableVisualStyles()
+
+# Slim rounded scrollbars, as in the Home Launcher (laid over Windows' own, which WinForms can't restyle).
+try {
+    if (-not ('HomeSlimScroll.SlimScroll' -as [type])) {
+        # PowerShell 7 splits WinForms over several assemblies, so it names each one (those this version has).
+        $slimRefs = @('System.Windows.Forms', 'System.Drawing')
+        if ($PSVersionTable.PSEdition -eq 'Core') {
+            $slimRefs = @('System.Windows.Forms', 'System.Windows.Forms.Primitives', 'System.Drawing', 'System.Drawing.Primitives',
+                'System.Drawing.Common', 'System.ComponentModel.Primitives', 'System.Collections', 'System.Collections.NonGeneric',
+                'System.Runtime.InteropServices', 'System.Runtime', 'System.Private.Windows.Core') |
+                Where-Object { try { [void][Reflection.Assembly]::Load($_); $true } catch { $false } }
+        }
+        Add-Type -ReferencedAssemblies $slimRefs -TypeDefinition @'
+// Slim rounded scrollbars for WinForms, as in the Home Launcher. Windows draws its own scrollbars
+// and WinForms can't restyle them, so a small bar is laid over each native one: a thin rounded
+// handle with no arrow buttons that widens a little under the pointer and darkens while dragged.
+// It follows the control's own background, so it suits light and dark looks alike. Dragging,
+// clicking the track and the mouse wheel scroll the control underneath.
+//
+// SlimScroll.Start() once at start-up: it finds every open window (dialogs too) and every
+// scrolling list, text box and panel in them, including ones added later.
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+namespace HomeSlimScroll
+{
+    public static class SlimScroll
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct RECT { public int Left, Top, Right, Bottom; }
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct SCROLLBARINFO
+        {
+            public int cbSize; public RECT rcScrollBar; public int dxyLineButton, xyThumbTop, xyThumbBottom, reserved;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 6)] public int[] rgstate;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct SCROLLINFO { public int cbSize, fMask, nMin, nMax, nPage, nPos, nTrackPos; }
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct POINT { public int X, Y; }
+
+        [DllImport("user32.dll")] internal static extern bool GetScrollBarInfo(IntPtr hwnd, int idObject, ref SCROLLBARINFO psbi);
+        [DllImport("user32.dll")] internal static extern bool GetScrollInfo(IntPtr hwnd, int fnBar, ref SCROLLINFO lpsi);
+        [DllImport("user32.dll")] internal static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+        [DllImport("user32.dll")] internal static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, ref POINT lParam);
+        [DllImport("user32.dll")] internal static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+        internal const int OBJID_VSCROLL = -5, OBJID_HSCROLL = -6, SB_HORZ = 0, SB_VERT = 1;
+        internal const int SIF_ALL = 0x17, STATE_SYSTEM_INVISIBLE = 0x8000, STATE_SYSTEM_OFFSCREEN = 0x10000;
+        internal const int WM_HSCROLL = 0x114, WM_VSCROLL = 0x115, WM_MOUSEWHEEL = 0x20A, WM_MOUSEHWHEEL = 0x20E;
+        internal const int SB_PAGEUP = 2, SB_PAGEDOWN = 3, SB_THUMBPOSITION = 4, SB_ENDSCROLL = 8;
+        internal const int EM_GETSCROLLPOS = 0x400 + 221, EM_SETSCROLLPOS = 0x400 + 222, LVM_SCROLL = 0x1000 + 20;
+        internal const int GWL_STYLE = -16, WS_HSCROLL = 0x100000, WS_VSCROLL = 0x200000;
+
+        static readonly Dictionary<Control, Watcher> watched = new Dictionary<Control, Watcher>();
+        static readonly HashSet<Form> forms = new HashSet<Form>();
+        static Timer timer;
+
+        public static void Start()
+        {
+            if (timer != null) return;
+            timer = new Timer();
+            timer.Interval = 200;
+            timer.Tick += delegate { Tick(); };
+            timer.Start();
+            Tick();
+        }
+
+        // Also callable for one window straight away (before the first tick).
+        public static void Attach(Form form)
+        {
+            if (form == null || form.IsDisposed || forms.Contains(form)) return;
+            forms.Add(form);
+            form.Disposed += delegate { forms.Remove(form); };
+            form.Layout += delegate { SyncForm(form); };
+            form.Resize += delegate { SyncForm(form); };
+            Scan(form, form);
+        }
+
+        static void Tick()
+        {
+            try
+            {
+                foreach (Form f in Application.OpenForms) Attach(f);
+                foreach (Form f in new List<Form>(forms)) SyncForm(f);
+            }
+            catch { }
+        }
+
+        static void SyncForm(Form form)
+        {
+            foreach (Watcher w in new List<Watcher>(watched.Values))
+                if (w.Form == form) w.Sync();
+        }
+
+        static void Scan(Form form, Control parent)
+        {
+            parent.ControlAdded -= OnControlAdded;
+            parent.ControlAdded += OnControlAdded;
+            foreach (Control c in parent.Controls)
+            {
+                if (c is Bar) continue;
+                if (Wants(c)) Watch(form, c);
+                if (c.Controls.Count > 0 || c is ContainerControl || c is Panel) Scan(form, c);
+            }
+        }
+
+        static void OnControlAdded(object sender, ControlEventArgs e)
+        {
+            Control c = e.Control;
+            if (c is Bar) return;
+            Form form = c.FindForm();
+            if (form == null) { Control p = sender as Control; if (p != null) form = p.FindForm(); }
+            if (form == null) return;
+            if (Wants(c)) Watch(form, c);
+            Scan(form, c);
+        }
+
+        static bool Wants(Control c)
+        {
+            if (c is Form || c is Bar) return false;
+            if (c is TextBoxBase) return ((TextBoxBase)c).Multiline;
+            if (c is ListBox || c is ListView || c is TreeView || c is DataGridView) return true;
+            ScrollableControl s = c as ScrollableControl;
+            return s != null && s.AutoScroll && !(c is UpDownBase);
+        }
+
+        static void Watch(Form form, Control c)
+        {
+            if (watched.ContainsKey(c)) return;
+            watched[c] = new Watcher(form, c);
+        }
+
+        internal static void Forget(Control c) { watched.Remove(c); }
+
+        // ---- one target control: its two overlay bars and a hook on its messages ----
+        internal sealed class Watcher : NativeWindow
+        {
+            public readonly Form Form;
+            public readonly Control Target;
+            readonly Bar vbar, hbar;
+            bool pending;
+            // A DataGridView draws its scrollbars as child controls, not as part of its own window.
+            readonly ScrollBar gridV, gridH;
+
+            public Watcher(Form form, Control target)
+            {
+                Form = form; Target = target;
+                vbar = new Bar(this, true); hbar = new Bar(this, false);
+                if (target is DataGridView)
+                {
+                    System.Reflection.BindingFlags bf = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                    gridV = typeof(DataGridView).GetProperty("VerticalScrollBar", bf).GetValue(target, null) as ScrollBar;
+                    gridH = typeof(DataGridView).GetProperty("HorizontalScrollBar", bf).GetValue(target, null) as ScrollBar;
+                    if (gridV != null) { gridV.ValueChanged += delegate { Sync(); }; gridV.VisibleChanged += delegate { Sync(); }; }
+                    if (gridH != null) { gridH.ValueChanged += delegate { Sync(); }; gridH.VisibleChanged += delegate { Sync(); }; }
+                }
+                target.HandleCreated += delegate { AssignHandle(Target.Handle); Sync(); };
+                target.HandleDestroyed += delegate { ReleaseHandle(); };
+                target.VisibleChanged += delegate { Sync(); };
+                target.SizeChanged += delegate { Sync(); };
+                target.LocationChanged += delegate { Sync(); };
+                target.BackColorChanged += delegate { vbar.Invalidate(); hbar.Invalidate(); };
+                target.Disposed += delegate { Forget(Target); vbar.Dispose(); hbar.Dispose(); };
+                if (target.IsHandleCreated) AssignHandle(target.Handle);
+                Sync();
+            }
+
+            protected override void WndProc(ref Message m)
+            {
+                base.WndProc(ref m);
+                // A message that may move the content or the bar: check the bars once the queue is quiet.
+                // (Posted to the window, not the control, so the check itself doesn't land here again.)
+                if (!pending && Moves(m.Msg) && Form.IsHandleCreated && !Form.IsDisposed)
+                {
+                    pending = true;
+                    try { Form.BeginInvoke(new MethodInvoker(delegate { pending = false; Sync(); })); }
+                    catch { pending = false; }
+                }
+            }
+
+            public void Sync() { vbar.Sync(); hbar.Sync(); }
+
+            static bool Moves(int msg)
+            {
+                switch (msg)
+                {
+                    case 0x000F: // WM_PAINT: new or changed content repaints
+                    case 0x0005: // WM_SIZE
+                    case 0x0047: // WM_WINDOWPOSCHANGED
+                    case 0x007D: // WM_STYLECHANGED: a bar shown or hidden
+                    case 0x0100: // WM_KEYDOWN
+                    case 0x0202: // WM_LBUTTONUP
+                    case WM_HSCROLL: case WM_VSCROLL: case WM_MOUSEWHEEL: case WM_MOUSEHWHEEL:
+                        return true;
+                }
+                return false;
+            }
+
+            public bool Info(bool vertical, out SCROLLINFO si)
+            {
+                si = new SCROLLINFO();
+                si.cbSize = Marshal.SizeOf(typeof(SCROLLINFO)); si.fMask = SIF_ALL;
+                ScrollBar grid = vertical ? gridV : gridH;
+                if (grid != null)
+                {
+                    si.nMin = grid.Minimum; si.nMax = grid.Maximum; si.nPage = grid.LargeChange; si.nPos = grid.Value;
+                    return true;
+                }
+                if (Target is DataGridView) return false;
+                return Target.IsHandleCreated && GetScrollInfo(Target.Handle, vertical ? SB_VERT : SB_HORZ, ref si);
+            }
+
+            public bool NativeVisible(bool vertical, out Rectangle screen)
+            {
+                screen = Rectangle.Empty;
+                if (!Target.IsHandleCreated) return false;
+                if (Target is DataGridView)
+                {
+                    ScrollBar grid = vertical ? gridV : gridH;
+                    if (grid == null || !grid.Visible || !grid.IsHandleCreated) return false;
+                    screen = grid.RectangleToScreen(grid.ClientRectangle);
+                    return screen.Width > 0 && screen.Height > 0;
+                }
+                int style = GetWindowLong(Target.Handle, GWL_STYLE);
+                if ((style & (vertical ? WS_VSCROLL : WS_HSCROLL)) == 0) return false;
+                SCROLLBARINFO sbi = new SCROLLBARINFO();
+                sbi.cbSize = Marshal.SizeOf(typeof(SCROLLBARINFO));
+                if (!GetScrollBarInfo(Target.Handle, vertical ? OBJID_VSCROLL : OBJID_HSCROLL, ref sbi)) return false;
+                if ((sbi.rgstate[0] & (STATE_SYSTEM_INVISIBLE | STATE_SYSTEM_OFFSCREEN)) != 0) return false;
+                RECT r = sbi.rcScrollBar;
+                screen = Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
+                return screen.Width > 0 && screen.Height > 0;
+            }
+
+            public void Page(bool vertical, bool forward)
+            {
+                ScrollBar grid = vertical ? gridV : gridH;
+                if (grid != null)
+                {
+                    GridTo(vertical, grid.Value + (forward ? grid.LargeChange : -grid.LargeChange));
+                    return;
+                }
+                SendMessage(Target.Handle, vertical ? WM_VSCROLL : WM_HSCROLL, (IntPtr)(forward ? SB_PAGEDOWN : SB_PAGEUP), IntPtr.Zero);
+                SendMessage(Target.Handle, vertical ? WM_VSCROLL : WM_HSCROLL, (IntPtr)SB_ENDSCROLL, IntPtr.Zero);
+                Sync();
+            }
+
+            // A grid's scroll position is in pixels: across it can be set directly; down it is
+            // set by choosing the first row shown.
+            void GridTo(bool vertical, int pos)
+            {
+                DataGridView g = (DataGridView)Target;
+                ScrollBar grid = vertical ? gridV : gridH;
+                pos = Math.Max(grid.Minimum, Math.Min(Math.Max(grid.Minimum, grid.Maximum - grid.LargeChange + 1), pos));
+                try
+                {
+                    if (!vertical) { g.HorizontalScrollingOffset = pos; }
+                    else
+                    {
+                        int y = 0, row = -1;
+                        foreach (DataGridViewRow r in g.Rows)
+                        {
+                            if (!r.Visible || r.Frozen) continue;
+                            if (row < 0) row = r.Index;
+                            if (y + r.Height / 2 > pos) { row = r.Index; break; }
+                            y += r.Height;
+                            row = r.Index;
+                        }
+                        if (row >= 0 && g.FirstDisplayedScrollingRowIndex != row) g.FirstDisplayedScrollingRowIndex = row;
+                    }
+                }
+                catch { }
+                Sync();
+            }
+
+            public void Wheel(MouseEventArgs e, bool horizontal)
+            {
+                Point p = Control.MousePosition;
+                int wp = (e.Delta << 16);
+                SendMessage(Target.Handle, horizontal ? WM_MOUSEHWHEEL : WM_MOUSEWHEEL, (IntPtr)wp, (IntPtr)((p.Y << 16) | (p.X & 0xFFFF)));
+                Sync();
+            }
+
+            // Scrolls the control to an absolute scroll position, in its own units.
+            public void ScrollTo(bool vertical, int pos)
+            {
+                SCROLLINFO si;
+                if (!Info(vertical, out si)) return;
+                if (pos == si.nPos) return;
+                IntPtr h = Target.Handle;
+                ScrollBar grid = vertical ? gridV : gridH;
+                if (grid != null)
+                {
+                    GridTo(vertical, pos);
+                    return;
+                }
+                if (Target is RichTextBox)
+                {
+                    POINT pt = new POINT();
+                    SendMessage(h, EM_GETSCROLLPOS, IntPtr.Zero, ref pt);
+                    if (vertical) pt.Y = pos; else pt.X = pos;
+                    SendMessage(h, EM_SETSCROLLPOS, IntPtr.Zero, ref pt);
+                }
+                else if (Target is ListView)
+                {
+                    ListView lv = (ListView)Target;
+                    int delta = pos - si.nPos;
+                    if (vertical && lv.View == View.Details && lv.Items.Count > 0)
+                    {
+                        int rowHeight = lv.GetItemRect(0).Height;
+                        delta *= Math.Max(1, rowHeight);
+                    }
+                    SendMessage(h, LVM_SCROLL, (IntPtr)(vertical ? 0 : delta), (IntPtr)(vertical ? delta : 0));
+                }
+                else if (Target is ListBox && vertical)
+                {
+                    ((ListBox)Target).TopIndex = pos;
+                }
+                else if (Target is ScrollableControl && !(Target is TextBoxBase))
+                {
+                    ScrollableControl s = (ScrollableControl)Target;
+                    Point cur = s.AutoScrollPosition;
+                    s.AutoScrollPosition = vertical ? new Point(-cur.X, pos) : new Point(pos, -cur.Y);
+                }
+                else
+                {
+                    int msg = vertical ? WM_VSCROLL : WM_HSCROLL;
+                    SendMessage(h, msg, (IntPtr)(SB_THUMBPOSITION | (Math.Min(pos, 0xFFFF) << 16)), IntPtr.Zero);
+                    SendMessage(h, msg, (IntPtr)SB_ENDSCROLL, IntPtr.Zero);
+                }
+                Sync();
+            }
+        }
+
+        // ---- the slim bar itself, laid over the native one ----
+        internal sealed class Bar : Control
+        {
+            readonly Watcher owner;
+            readonly bool vertical;
+            bool hover, dragging;
+            int dragOffset;
+            Timer repeat;
+            bool repeatForward;
+            Rectangle native;      // the native bar, in screen pixels
+            SCROLLINFO si;
+
+            public Bar(Watcher owner, bool vertical)
+            {
+                this.owner = owner; this.vertical = vertical;
+                SetStyle(ControlStyles.Selectable, false);
+                SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+                TabStop = false;
+                Visible = false;
+            }
+
+            float Dpi { get { return DeviceDpi / 96f; } }
+
+            static bool syncing;
+            SCROLLINFO shown;
+
+            public void Sync()
+            {
+                if (IsDisposed || syncing) return;
+                syncing = true;
+                try { SyncCore(); } finally { syncing = false; }
+            }
+
+            void SyncCore()
+            {
+                Rectangle before = native;
+                Control t = owner.Target;
+                Form f = owner.Form;
+                bool show = !t.IsDisposed && !f.IsDisposed && t.Visible && f.Visible && owner.NativeVisible(vertical, out native) && owner.Info(vertical, out si);
+                if (show)
+                {
+                    Rectangle area = native;
+                    if (vertical)
+                    {
+                        // Cover the small corner square too when both bars show.
+                        Rectangle h;
+                        if (owner.NativeVisible(false, out h)) area.Height = h.Bottom - area.Top;
+                    }
+                    // Keep within every container, so a bar never shows over things scrolled out of view.
+                    Rectangle clip = area;
+                    for (Control p = t.Parent; p != null; p = p.Parent)
+                        clip.Intersect(p.RectangleToScreen(p.ClientRectangle));
+                    if (clip.Width <= 0 || clip.Height <= 0) show = false;
+                    else
+                    {
+                        if (Parent != f) { f.Controls.Add(this); }
+                        Rectangle local = f.RectangleToClient(area);
+                        if (Bounds != local) Bounds = local;
+                        Rectangle c = f.RectangleToClient(clip);
+                        c.Offset(-local.X, -local.Y);
+                        if (c.Size != local.Size || c.Location != Point.Empty) Region = new Region(c);
+                        else if (Region != null) Region = null;
+                        if (f.Controls.GetChildIndex(this) != 0) BringToFront();
+                    }
+                }
+                if (Visible != show) Visible = show;
+                if (show && (native != before || si.nPos != shown.nPos || si.nMax != shown.nMax || si.nMin != shown.nMin || si.nPage != shown.nPage))
+                {
+                    shown = si;
+                    Invalidate();
+                }
+            }
+
+            Color Back
+            {
+                get
+                {
+                    DataGridView g = owner.Target as DataGridView;
+                    Color c = g != null ? g.BackgroundColor : owner.Target.BackColor;
+                    if (c.A < 255 || c == Color.Transparent) c = owner.Form.BackColor;
+                    return c;
+                }
+            }
+
+            bool DarkBack { get { Color c = Back; return (c.R * 299 + c.G * 587 + c.B * 114) / 1000 < 128; } }
+
+            // Track and thumb along the bar's length, in this control's pixels.
+            void Geometry(out int trackStart, out int trackLength, out int thumbStart, out int thumbLength)
+            {
+                int length = vertical ? native.Height : native.Width;
+                int inset = (int)Math.Round(3 * Dpi);
+                trackStart = inset;
+                trackLength = Math.Max(1, length - 2 * inset);
+                int range = si.nMax - si.nMin + 1;
+                int page = Math.Max(0, si.nPage);
+                if (range <= 0 || page >= range) { thumbStart = trackStart; thumbLength = trackLength; return; }
+                thumbLength = Math.Max((int)Math.Round(24 * Dpi), (int)((long)trackLength * page / range));
+                thumbLength = Math.Min(thumbLength, trackLength);
+                int scrollable = range - page;
+                int at = Math.Max(0, Math.Min(scrollable, si.nPos - si.nMin));
+                thumbStart = trackStart + (scrollable > 0 ? (int)((long)(trackLength - thumbLength) * at / scrollable) : 0);
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                Graphics g = e.Graphics;
+                g.Clear(Back);
+                int ts, tl, hs, hl;
+                Geometry(out ts, out tl, out hs, out hl);
+                bool dark = DarkBack;
+                Color thumb = dragging ? (dark ? Color.FromArgb(0xA3, 0xA9, 0xB8) : Color.FromArgb(0x5A, 0x60, 0x72))
+                            : hover && OverThumb(PointToClient(MousePosition)) ? (dark ? Color.FromArgb(0x8E, 0x95, 0xA6) : Color.FromArgb(0x8A, 0x90, 0xA2))
+                            : (dark ? Color.FromArgb(0x3E, 0x43, 0x50) : Color.FromArgb(0xC9, 0xCD, 0xD8));
+                float thick = (hover || dragging ? 9 : 6) * Dpi;
+                int across = vertical ? native.Width : native.Height;
+                float off = (across - thick) / 2f;
+                RectangleF r = vertical ? new RectangleF(off, hs, thick, hl) : new RectangleF(hs, off, hl, thick);
+                float radius = Math.Min(4 * Dpi, thick / 2f);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (GraphicsPath path = Rounded(r, radius))
+                using (SolidBrush b = new SolidBrush(thumb))
+                    g.FillPath(b, path);
+            }
+
+            static GraphicsPath Rounded(RectangleF r, float radius)
+            {
+                GraphicsPath p = new GraphicsPath();
+                float d = radius * 2;
+                if (d <= 0 || r.Width < d || r.Height < d) { p.AddRectangle(r); return p; }
+                p.AddArc(r.X, r.Y, d, d, 180, 90);
+                p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+                p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+                p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+                p.CloseFigure();
+                return p;
+            }
+
+            int Along(Point p) { return vertical ? p.Y : p.X; }
+
+            bool OverThumb(Point p)
+            {
+                int ts, tl, hs, hl; Geometry(out ts, out tl, out hs, out hl);
+                int a = Along(p);
+                return a >= hs && a < hs + hl;
+            }
+
+            protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+            protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+            protected override void OnMouseMove(MouseEventArgs e)
+            {
+                base.OnMouseMove(e);
+                if (dragging)
+                {
+                    int ts, tl, hs, hl; Geometry(out ts, out tl, out hs, out hl);
+                    int range = si.nMax - si.nMin + 1, scrollable = range - Math.Max(0, si.nPage);
+                    int room = tl - hl;
+                    if (room > 0 && scrollable > 0)
+                    {
+                        int at = Along(e.Location) - dragOffset - ts;
+                        int pos = si.nMin + (int)Math.Round((double)at * scrollable / room);
+                        pos = Math.Max(si.nMin, Math.Min(si.nMin + scrollable, pos));
+                        owner.ScrollTo(vertical, pos);
+                    }
+                }
+                Invalidate();
+            }
+
+            protected override void OnMouseDown(MouseEventArgs e)
+            {
+                base.OnMouseDown(e);
+                if (e.Button != MouseButtons.Left) return;
+                int ts, tl, hs, hl; Geometry(out ts, out tl, out hs, out hl);
+                int a = Along(e.Location);
+                if (a >= hs && a < hs + hl) { dragging = true; dragOffset = a - hs; Capture = true; Invalidate(); return; }
+                repeatForward = a >= hs + hl;
+                owner.Page(vertical, repeatForward);
+                if (repeat == null)
+                {
+                    repeat = new Timer();
+                    repeat.Tick += delegate
+                    {
+                        repeat.Interval = 60;
+                        int s2, l2, h2, k2; Geometry(out s2, out l2, out h2, out k2);
+                        int at = Along(PointToClient(MousePosition));
+                        if (repeatForward ? at >= h2 + k2 : at < h2) owner.Page(vertical, repeatForward); else repeat.Stop();
+                    };
+                }
+                repeat.Interval = 400; repeat.Start();
+            }
+
+            protected override void OnMouseUp(MouseEventArgs e)
+            {
+                base.OnMouseUp(e);
+                if (repeat != null) repeat.Stop();
+                if (dragging) { dragging = false; Capture = false; Invalidate(); }
+            }
+
+            protected override void OnMouseWheel(MouseEventArgs e)
+            {
+                base.OnMouseWheel(e);
+                owner.Wheel(e, false);
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing && repeat != null) { repeat.Dispose(); repeat = null; }
+                base.Dispose(disposing);
+            }
+        }
+    }
+}
+'@
+    }
+} catch { Write-Verbose "Slim scrollbars unavailable: $($_.Exception.Message)" }
 
 # ---------------------------------------------------------------------------
 # Settings, data folder and constants
@@ -2106,6 +2659,9 @@ $form.Add_FormClosing({
 })
 
 Set-RunningState $false
+
+# Every window, dialogs too, gets the slim scrollbars once it's on screen.
+$form.Add_Shown({ try { [HomeSlimScroll.SlimScroll]::Start() } catch { Write-Verbose $_.Exception.Message } })
 
 try {
     [void]$form.ShowDialog()

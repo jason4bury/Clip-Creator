@@ -6,6 +6,12 @@ All notable changes to Clip Creator are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.04] - 2026-11-30
+### Changed
+- Slim rounded scrollbars, as in the Home Launcher: a thin handle with no arrow buttons that widens a little
+  under the pointer and darkens while dragged. It is laid over Windows' own scrollbar and follows the light or
+  dark look.
+
 ## [1.03] - 2026-11-19
 ### Added
 - **Dark look.** Settings has a new **Look** choice: **Light** (the look so far, and the default),
