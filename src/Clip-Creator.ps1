@@ -20,7 +20,7 @@
 #>
 
 $AppName    = 'Clip Creator'
-$AppVersion = '1.04'
+$AppVersion = '1.05'
 $Copyright  = 'Copyright (c) 2026 Jason Rhodes'
 $RepoUrl    = 'https://github.com/jason4bury/Clip-Creator'
 $AppId      = 'jason4bury.Clip-Creator'   # taskbar ID, the same as the shortcut's
@@ -2393,6 +2393,7 @@ function Show-Help {
         ,@('Settings', "Clip length: how long each clip is, in seconds.`r`nAvoid start/end: clips never start in the first, or end in the last, this many seconds, so they miss the opening titles and end credits when the movie is long enough.`r`nMovie file types: the extensions to look for.`r`nIf a clip already exists: ask each time, keep it, or replace it.`r`nInclude subfolders: one clip per movie folder, all the way down.`r`nLook: Light, Dark or the same as Windows, used the next time Clip Creator starts.")
         ,@('While it runs', "Progress shows the current movie, how many clips are made and the time left. Stop finishes the clip it's making and stops; press Stop again to stop straight away. Closing the window while clips are being made asks first.")
         ,@('Reports and the log', "The log shows every step. Reports opens the folder of HTML reports, one per run, listing every clip made, kept, skipped or failed.")
+        ,@('Look', "Settings > Look: Light (the look so far, and the default), Dark or Follow Windows. The new look is used the next time Clip Creator starts.")
         ,@('Keys', "F1  this help")
     )
     $dlg = New-Object System.Windows.Forms.Form
@@ -2509,7 +2510,7 @@ function Show-About {
     $lines = @(
         @('', 'PowerShell/WinForms tool for making a random theme clip from every movie in a folder. Each clip is saved as backdrops\theme.mp4 for Jellyfin, Emby or Kodi.'),
         @('', ($Copyright + '. Released under the MIT licence.')),
-        @('', 'New in 1.03: a dark look (Settings > Look: Light, Dark or Follow Windows) and a Help window (Help button or F1).'),
+        @('', 'New in 1.05: Help explains the Look setting. New in 1.04: slim rounded scrollbars, as in the Home Launcher.'),
         @('link', $RepoUrl),
         @('', 'Video processing by FFmpeg (ffmpeg.org), installed separately. FFmpeg is a trademark of Fabrice Bellard.'),
         @('', 'Written with AI assistance from ChatGPT (OpenAI), reviewed and rebuilt with Claude (Anthropic).'),

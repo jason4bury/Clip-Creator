@@ -6,6 +6,11 @@ All notable changes to Clip Creator are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.05] - 2026-12-01
+### Changed
+- **Help** has a Look topic: Settings > Look picks Light, Dark or Follow Windows, used from the next start.
+- **About** says what's new in 1.05 and 1.04 (it still described 1.03).
+
 ## [1.04] - 2026-11-30
 ### Changed
 - Slim rounded scrollbars, as in the Home Launcher: a thin handle with no arrow buttons that widens a little
