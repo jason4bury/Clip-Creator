@@ -6,6 +6,14 @@ All notable changes to Clip Creator are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.06] - 2026-12-13
+
+### Changed
+- Choosing a folder now opens Windows' own Explorer-style folder window (Quick access, search, New folder and a Select Folder button) instead of the old "Browse For Folder" tree. It still opens on the folder already set, or the nearest one above it that still exists.
+
+### Fixed
+- Picking a folder no longer shows an error and then the old folder box as well (the new box had a typo that stopped it handing back the folder).
+
 ## [1.05] - 2026-12-01
 ### Changed
 - **Help** has a Look topic: Settings > Look picks Light, Dark or Follow Windows, used from the next start.
