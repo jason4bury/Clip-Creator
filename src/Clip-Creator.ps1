@@ -20,7 +20,7 @@
 #>
 
 $AppName    = 'Clip Creator'
-$AppVersion = '1.08'
+$AppVersion = '1.09'
 $Copyright  = 'Copyright (c) 2026 Jason Rhodes'
 $RepoUrl    = 'https://github.com/jason4bury/Clip-Creator'
 $AppId      = 'jason4bury.Clip-Creator'   # taskbar ID, the same as the shortcut's
@@ -686,9 +686,9 @@ namespace HomeSlimScroll
                 int ts, tl, hs, hl;
                 Geometry(out ts, out tl, out hs, out hl);
                 bool dark = DarkBack;
-                Color thumb = dragging ? (dark ? Color.FromArgb(0xA3, 0xA9, 0xB8) : Color.FromArgb(0x5A, 0x60, 0x72))
-                            : hover && OverThumb(PointToClient(MousePosition)) ? (dark ? Color.FromArgb(0x8E, 0x95, 0xA6) : Color.FromArgb(0x8A, 0x90, 0xA2))
-                            : (dark ? Color.FromArgb(0x3E, 0x43, 0x50) : Color.FromArgb(0xC9, 0xCD, 0xD8));
+                Color thumb = dragging ? (dark ? Color.FromArgb(0xA3, 0xA9, 0xB8) : Color.FromArgb(0x4F, 0x55, 0x66))
+                            : hover && OverThumb(PointToClient(MousePosition)) ? (dark ? Color.FromArgb(0x8E, 0x95, 0xA6) : Color.FromArgb(0x6B, 0x71, 0x83))
+                            : (dark ? Color.FromArgb(0x3E, 0x43, 0x50) : Color.FromArgb(0x83, 0x89, 0x9B));
                 float thick = (hover || dragging ? 9 : 6) * Dpi;
                 int across = vertical ? native.Width : native.Height;
                 float off = (across - thick) / 2f;
