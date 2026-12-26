@@ -20,7 +20,7 @@
 #>
 
 $AppName    = 'Clip Creator'
-$AppVersion = '1.07'
+$AppVersion = '1.08'
 $Copyright  = 'Copyright (c) 2026 Jason Rhodes'
 $RepoUrl    = 'https://github.com/jason4bury/Clip-Creator'
 $AppId      = 'jason4bury.Clip-Creator'   # taskbar ID, the same as the shortcut's
@@ -795,7 +795,11 @@ namespace HomeSlimScroll
 # Settings, data folder and constants
 # ---------------------------------------------------------------------------
 
-$script:DataDir     = Join-Path ([Environment]::GetFolderPath('ApplicationData')) $AppName
+# CLIP_CREATOR_DATA lets tests use a made-up folder. Otherwise %APPDATA%\Clip Creator, read from
+# the APPDATA variable (as the other Home tools do) with the Windows folder as a fall-back.
+$script:DataDir = if ($env:CLIP_CREATOR_DATA) { $env:CLIP_CREATOR_DATA }
+    elseif ($env:APPDATA) { Join-Path $env:APPDATA $AppName }
+    else { Join-Path ([Environment]::GetFolderPath('ApplicationData')) $AppName }
 $script:SettingsFile = Join-Path $script:DataDir 'settings.json'
 $script:ReportsDir  = Join-Path $script:DataDir 'Reports'
 $script:LogsDir     = Join-Path $script:DataDir 'Logs'
@@ -2576,7 +2580,7 @@ function Show-About {
     $lines = @(
         @('', 'PowerShell/WinForms tool for making a random theme clip from every movie in a folder. Each clip is saved as backdrops\theme.mp4 for Jellyfin, Emby or Kodi.'),
         @('', ($Copyright + '. Released under the MIT licence.')),
-        @('', 'New in 1.07: if something goes wrong when you click a button, Clip Creator says so and keeps going. New in 1.06: choosing a folder opens Windows'' own Explorer-style folder window, and picking a folder no longer shows an error.'),
+        @('', 'New in 1.08: settings follow the APPDATA folder. New in 1.07: if something goes wrong when you click a button, Clip Creator says so and keeps going. New in 1.06: choosing a folder opens Windows'' own Explorer-style folder window, and picking a folder no longer shows an error.'),
         @('link', $RepoUrl),
         @('', 'Video processing by FFmpeg (ffmpeg.org), installed separately. FFmpeg is a trademark of Fabrice Bellard.'),
         @('', 'Written with AI assistance from ChatGPT (OpenAI), reviewed and rebuilt with Claude (Anthropic).'),

@@ -6,6 +6,12 @@ All notable changes to Clip Creator are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.08] - 2026-12-26
+
+### Changed
+- Clip Creator now finds its settings folder through the APPDATA setting, like the other Home tools, so it can be pointed somewhere else (for example for testing). For normal use nothing changes: settings and reports stay in %APPDATA%\Clip Creator.
+- About says what's new in 1.08.
+
 ## [1.07] - 2026-12-26
 
 ### Fixed
