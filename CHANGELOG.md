@@ -6,6 +6,15 @@ All notable changes to Clip Creator are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.07] - 2026-12-26
+
+### Fixed
+- If something goes wrong when you click a button or press a key, Clip Creator now says so and keeps going, instead of closing. The error is written to crash.log in the Logs folder.
+- A settings file that can't be read or saved is now noted in crash.log, instead of being passed over without a word.
+
+### Changed
+- About says what's new in 1.07.
+
 ## [1.06] - 2026-12-13
 
 ### Changed

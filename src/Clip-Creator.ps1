@@ -20,7 +20,7 @@
 #>
 
 $AppName    = 'Clip Creator'
-$AppVersion = '1.06'
+$AppVersion = '1.07'
 $Copyright  = 'Copyright (c) 2026 Jason Rhodes'
 $RepoUrl    = 'https://github.com/jason4bury/Clip-Creator'
 $AppId      = 'jason4bury.Clip-Creator'   # taskbar ID, the same as the shortcut's
@@ -176,7 +176,7 @@ namespace HomeTools {
                 string start = NearestFolder(string.IsNullOrEmpty(SelectedPath) ? InitialDirectory : SelectedPath);
                 if (start != null) {
                     try { Guid g = typeof(IShellItem).GUID; IShellItem item; SHCreateItemFromParsingName(start, IntPtr.Zero, ref g, out item); dlg.SetFolder(item); }
-                    catch (Exception) { }
+                    catch (Exception) { }  // best effort: the picker opens in its usual folder instead
                 }
                 if (dlg.Show(OwnerHandle(owner)) != 0) { return Result("Cancel"); }
                 IShellItem result;
@@ -198,7 +198,7 @@ namespace HomeTools {
                     if (Directory.Exists(p)) { return p; }
                     p = Path.GetDirectoryName(p);
                 }
-            } catch (Exception) { }
+            } catch (Exception) { }  // best effort: a path Windows can't check has no nearest folder
             return null;
         }
 
@@ -214,7 +214,7 @@ namespace HomeTools {
                         return (IntPtr)helper.GetProperty("Handle").GetValue(w, null);
                     }
                 }
-            } catch (Exception) { }
+            } catch (Exception) { }  // best effort: the active window is used as the owner instead
             return GetActiveWindow();
         }
 
@@ -247,7 +247,7 @@ try {
             $slimRefs = @('System.Windows.Forms', 'System.Windows.Forms.Primitives', 'System.Drawing', 'System.Drawing.Primitives',
                 'System.Drawing.Common', 'System.ComponentModel.Primitives', 'System.Collections', 'System.Collections.NonGeneric',
                 'System.Runtime.InteropServices', 'System.Runtime', 'System.Private.Windows.Core') |
-                Where-Object { try { [void][Reflection.Assembly]::Load($_); $true } catch { $false } }
+                Where-Object { try { [void][Reflection.Assembly]::Load($_); $true } catch { $false } }   # probing: this PowerShell may not have that assembly
         }
         Add-Type -ReferencedAssemblies $slimRefs -TypeDefinition @'
 // Slim rounded scrollbars for WinForms, as in the Home Launcher. Windows draws its own scrollbars
@@ -327,7 +327,7 @@ namespace HomeSlimScroll
                 foreach (Form f in Application.OpenForms) Attach(f);
                 foreach (Form f in new List<Form>(forms)) SyncForm(f);
             }
-            catch { }
+            catch { }  // best effort: a window that is closing is picked up on the next tick
         }
 
         static void SyncForm(Form form)
@@ -418,7 +418,7 @@ namespace HomeSlimScroll
                 {
                     pending = true;
                     try { Form.BeginInvoke(new MethodInvoker(delegate { pending = false; Sync(); })); }
-                    catch { pending = false; }
+                    catch { pending = false; }  // the window is closing, so there is nothing left to move
                 }
             }
 
@@ -513,7 +513,7 @@ namespace HomeSlimScroll
                         if (row >= 0 && g.FirstDisplayedScrollingRowIndex != row) g.FirstDisplayedScrollingRowIndex = row;
                     }
                 }
-                catch { }
+                catch { }  // best effort: the list may not be ready to scroll yet
                 Sync();
             }
 
@@ -845,7 +845,7 @@ function Import-Setting {
                 }
             }
         } catch {
-            Write-Verbose "Settings file unreadable, using defaults: $($_.Exception.Message)"
+            Write-CrashLog 'Settings file unreadable, using defaults' $_
         }
     }
     $settings
@@ -857,7 +857,7 @@ function Export-Setting([System.Collections.IDictionary]$Settings) {
         $json = [pscustomobject]$Settings | ConvertTo-Json
         [System.IO.File]::WriteAllText($script:SettingsFile, $json, [System.Text.UTF8Encoding]::new($false))
     } catch {
-        Write-Verbose "Settings not saved: $($_.Exception.Message)"
+        Write-CrashLog 'Settings not saved' $_
     }
 }
 
@@ -1523,7 +1523,7 @@ $script:Palettes = @{
 function Test-DarkLook([string]$Mode) {
     if ($Mode -eq 'Dark') { return $true }
     if ($Mode -eq 'System') {
-        try { return ([int](Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name AppsUseLightTheme -ErrorAction Stop).AppsUseLightTheme -eq 0) } catch { return $false }
+        try { return ([int](Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name AppsUseLightTheme -ErrorAction Stop).AppsUseLightTheme -eq 0) } catch { return $false }   # no setting means Windows' light default
     }
     return $false
 }
@@ -1783,10 +1783,10 @@ $cmbLook.Width = S 200
 $cmbLook.Anchor = [System.Windows.Forms.AnchorStyles]::Left
 $cmbLook.Margin = New-Object System.Windows.Forms.Padding((S 3), (S 4), (S 3), (S 4))
 $tip.SetToolTip($cmbLook, 'Light or dark colours, or the same as Windows. Used the next time Clip Creator starts.')
-$cmbLook.Add_SelectionChangeCommitted({
+$cmbLook.Add_SelectionChangeCommitted({ Invoke-Safely {
     Export-Setting (Get-CurrentSetting)
     Add-Log 'The new look is used the next time Clip Creator starts.' ([System.Drawing.Color]::LightSkyBlue)
-})
+} })
 Add-CardRow $settingsCard @((New-Label 'Look'), $cmbLook)
 $main.Controls.Add($settingsCard, 0, 1)
 
@@ -2576,7 +2576,7 @@ function Show-About {
     $lines = @(
         @('', 'PowerShell/WinForms tool for making a random theme clip from every movie in a folder. Each clip is saved as backdrops\theme.mp4 for Jellyfin, Emby or Kodi.'),
         @('', ($Copyright + '. Released under the MIT licence.')),
-        @('', 'New in 1.06: choosing a folder opens Windows'' own Explorer-style folder window, and picking a folder no longer shows an error. New in 1.05: Help explains the Look setting.'),
+        @('', 'New in 1.07: if something goes wrong when you click a button, Clip Creator says so and keeps going. New in 1.06: choosing a folder opens Windows'' own Explorer-style folder window, and picking a folder no longer shows an error.'),
         @('link', $RepoUrl),
         @('', 'Video processing by FFmpeg (ffmpeg.org), installed separately. FFmpeg is a trademark of Fabrice Bellard.'),
         @('', 'Written with AI assistance from ChatGPT (OpenAI), reviewed and rebuilt with Claude (Anthropic).'),
@@ -2589,7 +2589,7 @@ function Show-About {
             $control.Text = $line[1]
             $control.AutoSize = $true
             $control.LinkColor = $Colour.Link
-            $control.Add_LinkClicked({ Start-Process -FilePath $RepoUrl })
+            $control.Add_LinkClicked({ Invoke-Safely { Start-Process -FilePath $RepoUrl } })
         } else {
             $control = New-Label $line[1] 9.75 ([System.Drawing.FontStyle]::Regular) $Colour.Body
             $control.MaximumSize = New-Object System.Drawing.Size((S 470), (S 0))
@@ -2618,36 +2618,45 @@ function Show-About {
     $about.Dispose()
 }
 
+# A click or key that goes wrong says so and writes crash.log, instead of closing Clip Creator.
+function Invoke-Safely([scriptblock]$Action) {
+    try { & $Action }
+    catch {
+        Write-CrashLog 'Error' $_
+        [void](Show-Message "Something went wrong:`r`n`r`n$($_.Exception.Message)" $AppName 'OK' 'Error')
+    }
+}
+
 # ----- Events -----
-$btnBrowseMovies.Add_Click({
+$btnBrowseMovies.Add_Click({ Invoke-Safely {
     $picked = Select-Folder 'Choose your movies folder (mapped drives and \\NAS\share paths work)' $txtMovies.Text
     if ($picked) { $txtMovies.Text = $picked }
-})
+} })
 
-$btnBrowseOutput.Add_Click({
+$btnBrowseOutput.Add_Click({ Invoke-Safely {
     $initial = $txtOutput.Text
     if (-not $initial) { $initial = $txtMovies.Text }
     $picked = Select-Folder 'Choose where to save the clips' $initial
     if ($picked) { $txtOutput.Text = $picked }
-})
+} })
 
-$btnClearLog.Add_Click({ $txtLog.Clear() })
+$btnClearLog.Add_Click({ Invoke-Safely { $txtLog.Clear() } })
 
-$btnReports.Add_Click({
+$btnReports.Add_Click({ Invoke-Safely {
     [void][System.IO.Directory]::CreateDirectory($script:ReportsDir)
     Start-Process -FilePath 'explorer.exe' -ArgumentList ('"{0}"' -f $script:ReportsDir)
-})
+} })
 
-$btnOpen.Add_Click({
+$btnOpen.Add_Click({ Invoke-Safely {
     $folder = $txtOutput.Text.Trim()
     if ($folder -and [System.IO.Directory]::Exists($folder)) {
         Start-Process -FilePath 'explorer.exe' -ArgumentList ('"{0}"' -f $folder)
     } else {
         [void](Show-Message "The output folder doesn't exist yet. It's created when you make the first clips." 'Output folder')
     }
-})
+} })
 
-$btnCheck.Add_Click({
+$btnCheck.Add_Click({ Invoke-Safely {
     $ffmpeg = Find-Tool 'ffmpeg'
     $ffprobe = Find-Tool 'ffprobe'
     if ($ffmpeg -and $ffprobe) {
@@ -2664,9 +2673,9 @@ $btnCheck.Add_Click({
             "Install FFmpeg with:  winget install Gyan.FFmpeg`r`nthen restart $AppName.`r`n`r`n" +
             "Or put ffmpeg.exe and ffprobe.exe in the same folder as $AppName.") 'Check FFmpeg' 'OK' 'Warning')
     }
-})
+} })
 
-$btnStop.Add_Click({
+$btnStop.Add_Click({ Invoke-Safely {
     if (-not $script:State.Running) { return }
     if ($script:State.CancelRequested) {
         # Second press: stop the clip that's being made as well
@@ -2677,19 +2686,19 @@ $btnStop.Add_Click({
     $script:State.CancelRequested = $true
     $btnStop.Text = "Stop now`n(abandon this clip)"
     Add-Log "Stopping after this movie's clip. Press Stop again to stop straight away." ([System.Drawing.Color]::Orange)
-})
+} })
 
-$btnStart.Add_Click({
+$btnStart.Add_Click({ Invoke-Safely {
     if ($script:State.Running) { return }
     try { Invoke-ClipRun }
     finally { $btnStop.Text = "Stop`n(after this clip)" }
-})
+} })
 
-$btnAbout.Add_Click({ Show-About })
-$btnHelp.Add_Click({ Show-Help })
-$form.Add_KeyDown({ param($eventSource, $e) if ($e.KeyCode -eq 'F1') { Show-Help; $e.Handled = $true } })
+$btnAbout.Add_Click({ Invoke-Safely { Show-About } })
+$btnHelp.Add_Click({ Invoke-Safely { Show-Help } })
+$form.Add_KeyDown({ param($eventSource, $e) Invoke-Safely { if ($e.KeyCode -eq 'F1') { Show-Help; $e.Handled = $true } } })
 
-$form.Add_Shown({
+$form.Add_Shown({ Invoke-Safely {
     # Fit the window on small or scaled screens
     $area = [System.Windows.Forms.Screen]::FromControl($form).WorkingArea
     if ($form.Width -gt $area.Width -or $form.Height -gt $area.Height) {
@@ -2707,10 +2716,10 @@ $form.Add_Shown({
     if (-not (Find-Tool 'ffmpeg') -or -not (Find-Tool 'ffprobe')) {
         Add-Log "FFmpeg wasn't found. Press Check FFmpeg for how to install it." ([System.Drawing.Color]::Khaki)
     }
-})
+} })
 
 $form.Add_FormClosing({
-    param($eventSource, $e)
+    param($eventSource, $e) Invoke-Safely {
     if ($script:State.Running) {
         $answer = Show-Message 'Clips are still being made. Stop and close?' $AppName 'YesNo' 'Question' @('Stop and close', 'Keep going')
         $e.Cancel = $true
@@ -2723,7 +2732,7 @@ $form.Add_FormClosing({
         return
     }
     Export-Setting (Get-CurrentSetting)
-})
+} })
 
 Set-RunningState $false
 
