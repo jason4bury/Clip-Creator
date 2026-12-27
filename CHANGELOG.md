@@ -6,6 +6,11 @@ All notable changes to Clip Creator are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.10] - 2026-12-27
+
+### Changed
+- **Help** has a new look, like Download Queue Board's: buttons along the top for each topic (Getting started, Settings, Making clips and More), a big title for the page, headings in the app's colour, and lists with bullets and numbers so the steps are easier to follow. The wording is the same, just grouped into pages.
+
 ## [1.09] - 2026-12-26
 
 ### Changed

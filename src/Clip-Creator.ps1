@@ -20,7 +20,7 @@
 #>
 
 $AppName    = 'Clip Creator'
-$AppVersion = '1.09'
+$AppVersion = '1.10'
 $Copyright  = 'Copyright (c) 2026 Jason Rhodes'
 $RepoUrl    = 'https://github.com/jason4bury/Clip-Creator'
 $AppId      = 'jason4bury.Clip-Creator'   # taskbar ID, the same as the shortcut's
@@ -2455,66 +2455,138 @@ function Invoke-ClipRun {
     }
 }
 
+$script:HelpText = @'
+=== Getting started
+## What it does
+Clip Creator makes one short clip from a random point in every movie in a folder and saves it as backdrops\theme.mp4 inside that movie's folder, where Jellyfin, Emby and Kodi look for theme videos. A colour HTML report is saved after every run.
+## Getting started
+1. Movies folder: the folder that holds your movies (mapped drives and \\NAS\share paths work).
+2. Output folder: where the clips go. Pick the movies folder itself to keep each clip beside its movie.
+3. Press Create clips. FFmpeg must be installed: Check FFmpeg tells you how (winget install Gyan.FFmpeg).
+
+=== Settings
+## Settings
+- Clip length: how long each clip is, in seconds.
+- Avoid start/end: clips never start in the first, or end in the last, this many seconds, so they miss the opening titles and end credits when the movie is long enough.
+- Movie file types: the extensions to look for.
+- If a clip already exists: ask each time, keep it, or replace it.
+- Include subfolders: one clip per movie folder, all the way down.
+- Look: Light, Dark or the same as Windows, used the next time Clip Creator starts.
+
+=== Making clips
+## While it runs
+Progress shows the current movie, how many clips are made and the time left. Stop finishes the clip it's making and stops; press Stop again to stop straight away. Closing the window while clips are being made asks first.
+## Reports and the log
+The log shows every step. Reports opens the folder of HTML reports, one per run, listing every clip made, kept, skipped or failed.
+
+=== More
+## Look
+Settings > Look: Light (the look so far, and the default), Dark or Follow Windows. The new look is used the next time Clip Creator starts.
+## Keys
+- F1: this help.
+'@
+
 function Show-Help {
-    <# How Clip Creator works, in its own look: a navy header and the topics on a card. #>
-    $topics = @(
-        ,@('What it does', "Clip Creator makes one short clip from a random point in every movie in a folder and saves it as backdrops\theme.mp4 inside that movie's folder, where Jellyfin, Emby and Kodi look for theme videos. A colour HTML report is saved after every run.")
-        ,@('Getting started', "1.  Movies folder: the folder that holds your movies (mapped drives and \\NAS\share paths work).`r`n2.  Output folder: where the clips go. Pick the movies folder itself to keep each clip beside its movie.`r`n3.  Press Create clips. FFmpeg must be installed: Check FFmpeg tells you how (winget install Gyan.FFmpeg).")
-        ,@('Settings', "Clip length: how long each clip is, in seconds.`r`nAvoid start/end: clips never start in the first, or end in the last, this many seconds, so they miss the opening titles and end credits when the movie is long enough.`r`nMovie file types: the extensions to look for.`r`nIf a clip already exists: ask each time, keep it, or replace it.`r`nInclude subfolders: one clip per movie folder, all the way down.`r`nLook: Light, Dark or the same as Windows, used the next time Clip Creator starts.")
-        ,@('While it runs', "Progress shows the current movie, how many clips are made and the time left. Stop finishes the clip it's making and stops; press Stop again to stop straight away. Closing the window while clips are being made asks first.")
-        ,@('Reports and the log', "The log shows every step. Reports opens the folder of HTML reports, one per run, listing every clip made, kept, skipped or failed.")
-        ,@('Look', "Settings > Look: Light (the look so far, and the default), Dark or Follow Windows. The new look is used the next time Clip Creator starts.")
-        ,@('Keys', "F1  this help")
-    )
+    <# Help in pages, like Download Queue Board's: a button for each topic along the top, a big title for the
+       page, headings in the app's colour, and bullets and numbers. -Topic opens a page, such as More. #>
+    param([string]$Topic = 'Getting started')
+    $pages = [ordered]@{}
+    $name = ''
+    foreach ($line in ($script:HelpText -split "`r?`n")) {
+        if ($line -match '^=== (.+)$') { $name = $Matches[1]; $pages[$name] = New-Object System.Collections.Generic.List[string]; continue }
+        if ($name) { $pages[$name].Add($line) }
+    }
+    if (-not $pages.Contains($Topic)) { $Topic = @($pages.Keys)[0] }
+
     $dlg = New-Object System.Windows.Forms.Form
     $dlg.Text = "Help  -  $AppName v$AppVersion"
     $dlg.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterParent
-    $dlg.ClientSize = New-Object System.Drawing.Size((S 640), (S 560))
-    $dlg.MinimumSize = New-Object System.Drawing.Size((S 480), (S 400))
+    $wa = [System.Windows.Forms.Screen]::FromControl($(if ($form) { $form } else { $dlg })).WorkingArea
+    $dlg.ClientSize = New-Object System.Drawing.Size([math]::Min((S 1100), [int]($wa.Width * 0.95)), [math]::Min((S 880), [int]($wa.Height * 0.95)))
+    $dlg.MinimumSize = New-Object System.Drawing.Size((S 560), (S 420))
     $dlg.ShowInTaskbar = $false
     $dlg.BackColor = $Colour.Page
-    $dlg.Font = New-Font 9.75
+    $dlg.Font = New-Font 10.5
     if ($form -and $form.Icon) { $dlg.Icon = $form.Icon }
     $dlg.Add_HandleCreated({ param($eventSource, $e) Set-DarkTitleBar $eventSource })
 
-    $head = New-Object System.Windows.Forms.Panel
-    $head.Dock = [System.Windows.Forms.DockStyle]::Top
-    $head.Height = S 56
-    $head.BackColor = $Colour.Navy
-    $headLabel = New-Object System.Windows.Forms.Label
-    $headLabel.AutoSize = $true
-    $headLabel.Text = 'Help'
-    $headLabel.ForeColor = [System.Drawing.Color]::White
-    $headLabel.Font = New-Font 14 ([System.Drawing.FontStyle]::Bold)
-    $headLabel.Location = New-Object System.Drawing.Point((S 20), (S 14))
-    $head.Controls.Add($headLabel)
+    $tabs = New-Object System.Windows.Forms.FlowLayoutPanel
+    $tabs.Dock = [System.Windows.Forms.DockStyle]::Top
+    $tabs.AutoSize = $true
+    $tabs.Padding = New-Object System.Windows.Forms.Padding((S 18), (S 16), (S 18), (S 8))
+    $tabs.BackColor = $Colour.Page
+
+    $line = New-Object System.Windows.Forms.Panel
+    $line.Dock = [System.Windows.Forms.DockStyle]::Top
+    $line.Height = 1
+    $line.BackColor = $Colour.Hint
 
     $body = New-Object System.Windows.Forms.RichTextBox
     $body.Dock = [System.Windows.Forms.DockStyle]::Fill
     $body.ReadOnly = $true
     $body.BorderStyle = [System.Windows.Forms.BorderStyle]::None
-    $body.BackColor = $Colour.Card
+    $body.BackColor = $Colour.Page
     $body.ForeColor = $Colour.Body
-    $body.Font = New-Font 10
     $body.DetectUrls = $false
+    $body.TabStop = $false
+    $body.RightMargin = S 880   # lines no wider than Download Queue Board's
     $pad = New-Object System.Windows.Forms.Panel
     $pad.Dock = [System.Windows.Forms.DockStyle]::Fill
-    $pad.BackColor = $Colour.Card
-    $pad.Padding = New-Object System.Windows.Forms.Padding((S 20), (S 14), (S 20), (S 14))
+    $pad.BackColor = $Colour.Page
+    $pad.Padding = New-Object System.Windows.Forms.Padding((S 22), (S 14), (S 22), (S 6))
     $pad.Controls.Add($body)
-    $outer = New-Object System.Windows.Forms.Panel
-    $outer.Dock = [System.Windows.Forms.DockStyle]::Fill
-    $outer.Padding = New-Object System.Windows.Forms.Padding((S 14))
-    $outer.Controls.Add($pad)
-    foreach ($t in $topics) {
-        $body.SelectionFont = New-Font 12 ([System.Drawing.FontStyle]::Bold)
-        $body.SelectionColor = $Colour.Heading
-        $body.AppendText($t[0] + "`r`n")
-        $body.SelectionFont = New-Font 10
-        $body.SelectionColor = $Colour.Body
-        $body.AppendText($t[1] + "`r`n`r`n")
+
+    $state = @{ Pages = $pages; Body = $body; Buttons = [ordered]@{} }
+    $state.Show = {
+        param($st, [string]$Page)
+        foreach ($k in $st.Buttons.Keys) {
+            $b = $st.Buttons[$k]
+            if ($k -eq $Page) { $b.BackColor = $Colour.ButtonBlue; $b.ForeColor = [System.Drawing.Color]::White; $b.FlatAppearance.BorderColor = $Colour.ButtonBlue }
+            else { $b.BackColor = $Colour.Card; $b.ForeColor = $Colour.Text; $b.FlatAppearance.BorderColor = $Colour.Hint }
+        }
+        $rt = $st.Body
+        $rt.Clear()
+        $add = {
+            param([string]$Text, [System.Drawing.Font]$Font, [System.Drawing.Color]$Colour1, [int]$Indent, [int]$Hanging)
+            $rt.SelectionStart = $rt.TextLength
+            $rt.SelectionIndent = $Indent; $rt.SelectionHangingIndent = $Hanging
+            $rt.SelectionFont = $Font; $rt.SelectionColor = $Colour1
+            $rt.AppendText($Text)
+        }
+        & $add ($Page + "`n") (New-Font 16 ([System.Drawing.FontStyle]::Bold)) $Colour.Text 0 0
+        $mark = $Colour.Blue
+        foreach ($l in $st.Pages[$Page]) {
+            if (-not $l.Trim()) { continue }
+            if ($l -match '^## (.+)$') { & $add ("`n" + $Matches[1] + "`n") (New-Font 12 ([System.Drawing.FontStyle]::Bold)) $Colour.Blue 0 0; continue }
+            if ($l -match '^(\d+)\. (.+)$') {
+                & $add ("$($Matches[1]).`t") (New-Font 10.5 ([System.Drawing.FontStyle]::Bold)) $mark (S 8) (S 26)
+                & $add ($Matches[2] + "`n") (New-Font 10.5) $Colour.Body (S 8) (S 26); continue
+            }
+            if ($l -match '^- (.+)$') {
+                & $add ([string][char]0x2022 + "`t") (New-Font 10.5 ([System.Drawing.FontStyle]::Bold)) $mark (S 8) (S 26)
+                & $add ($Matches[1] + "`n") (New-Font 10.5) $Colour.Body (S 8) (S 26); continue
+            }
+            & $add ($l + "`n") (New-Font 10.5) $Colour.Body 0 0
+        }
+        $rt.SelectAll(); $rt.SelectionTabs = [int[]]@((S 34)); $rt.Select(0, 0)
+        $rt.ScrollToCaret()
     }
-    $body.SelectionStart = 0
+    foreach ($p in $pages.Keys) {
+        $b = New-Object System.Windows.Forms.Button
+        $b.Text = $p
+        $b.AutoSize = $true
+        $b.MinimumSize = New-Object System.Drawing.Size((S 90), (S 32))
+        $b.Padding = New-Object System.Windows.Forms.Padding((S 8), 0, (S 8), 0)
+        $b.Margin = New-Object System.Windows.Forms.Padding(0, 0, (S 8), (S 8))
+        $b.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+        $b.FlatAppearance.BorderSize = 1
+        $b.Font = New-Font 10
+        $b.Cursor = [System.Windows.Forms.Cursors]::Hand
+        $b.Tag = @{ St = $state; Page = $p }
+        $b.Add_Click({ param($eventSource, $e) & $eventSource.Tag.St.Show $eventSource.Tag.St $eventSource.Tag.Page })
+        $state.Buttons[$p] = $b
+        $tabs.Controls.Add($b)
+    }
 
     $bar = New-Object System.Windows.Forms.FlowLayoutPanel
     $bar.Dock = [System.Windows.Forms.DockStyle]::Bottom
@@ -2534,8 +2606,12 @@ function Show-Help {
     $bar.Controls.Add($close)
     $dlg.AcceptButton = $close; $dlg.CancelButton = $close
 
-    $dlg.Controls.Add($outer); $dlg.Controls.Add($bar); $dlg.Controls.Add($head)
+    $dlg.Controls.Add($pad); $dlg.Controls.Add($line); $dlg.Controls.Add($tabs); $dlg.Controls.Add($bar)
+    $script:HelpDialog = @{ Form = $dlg; State = $state }
+    & $state.Show $state $Topic
+    $dlg.Add_Shown({ param($eventSource, $e) $close.Focus() | Out-Null })
     [void]$dlg.ShowDialog($form)
+    $script:HelpDialog = $null
     $dlg.Dispose()
 }
 
