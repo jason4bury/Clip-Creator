@@ -20,7 +20,7 @@
 #>
 
 $AppName    = 'Clip Creator'
-$AppVersion = '1.10'
+$AppVersion = '1.11'
 $Copyright  = 'Copyright (c) 2026 Jason Rhodes'
 $RepoUrl    = 'https://github.com/jason4bury/Clip-Creator'
 $AppId      = 'jason4bury.Clip-Creator'   # taskbar ID, the same as the shortcut's
@@ -2656,7 +2656,7 @@ function Show-About {
     $lines = @(
         @('', 'PowerShell/WinForms tool for making a random theme clip from every movie in a folder. Each clip is saved as backdrops\theme.mp4 for Jellyfin, Emby or Kodi.'),
         @('', ($Copyright + '. Released under the MIT licence.')),
-        @('', 'New in 1.08: settings follow the APPDATA folder. New in 1.07: if something goes wrong when you click a button, Clip Creator says so and keeps going. New in 1.06: choosing a folder opens Windows'' own Explorer-style folder window, and picking a folder no longer shows an error.'),
+        @('', 'New in 1.11: About says what''s new again. New in 1.10: Help in pages, with a button for each topic along the top. New in 1.09: easier-to-see scrollbars in the light look. New in 1.08: settings follow the APPDATA folder.'),
         @('link', $RepoUrl),
         @('', 'Video processing by FFmpeg (ffmpeg.org), installed separately. FFmpeg is a trademark of Fabrice Bellard.'),
         @('', 'Written with AI assistance from ChatGPT (OpenAI), reviewed and rebuilt with Claude (Anthropic).'),

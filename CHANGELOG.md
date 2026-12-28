@@ -6,6 +6,11 @@ All notable changes to Clip Creator are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.11] - 2026-12-28
+
+### Fixed
+- About says what's new again (it still showed the news from an older version).
+
 ## [1.10] - 2026-12-27
 
 ### Changed
